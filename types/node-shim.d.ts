@@ -99,3 +99,10 @@ declare module 'node:assert/strict' {
 }
 
 declare function setTimeout(callback: (...args: never[]) => void, delayMs?: number): unknown;
+
+declare class URL {
+  constructor(input: string, base?: string);
+  readonly hostname: string;
+  readonly origin: string;
+  readonly protocol: string;
+}

@@ -49,3 +49,13 @@ export function u32be(value: number): Uint8Array {
 export function readU32be(bytes: Uint8Array, offset: number): number {
   return ((bytes[offset]! << 24) >>> 0) + (bytes[offset + 1]! << 16) + (bytes[offset + 2]! << 8) + bytes[offset + 3]!;
 }
+
+/**
+ * Returns a fresh copy. Note Buffer.prototype.slice returns a shared view, so
+ * `.slice()` is not a safe copy for bytes that came from node:crypto.
+ */
+export function copyBytes(bytes: Uint8Array): Uint8Array {
+  const out = new Uint8Array(bytes.length);
+  out.set(bytes);
+  return out;
+}
