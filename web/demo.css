@@ -1,0 +1,16 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.4; }
+main { max-width: 56rem; margin: 2rem auto; padding: 0 1rem; }
+section { border-top: 1px solid #8884; padding: 1rem 0; }
+h1 { font-size: 1.5rem; } h2 { font-size: 1.15rem; }
+.note { opacity: 0.85; }
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0; }
+button { font: inherit; padding: 0.4rem 0.9rem; cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: 0.5; }
+.result { background: #8881; padding: 0.5rem; min-height: 1.5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.result:empty { display: none; }
+.mono { font-family: ui-monospace, monospace; }
+.wrap { overflow-wrap: anywhere; }
+.display { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; padding: 0.5rem; border: 1px solid #8886; }
+.display dt { font-weight: 600; } .display dd { margin: 0; }
+[data-state="authenticated"] { color: #2a7; }
+[data-state="anonymous"], [data-state="unknown"] { color: #a72; }

@@ -51,6 +51,8 @@ export interface HumanKeyServerOptions {
   operatorTokens?: TokenEntry[];
   recoveryHoldSeconds?: number;
   sessionTtlSeconds?: number;
+  /** COSE algorithms offered at enrollment, in order of preference. Default EdDSA then ES256. */
+  algorithms?: readonly number[];
   maxBodyBytes?: number;
   /** Recovery channel: calls per remote address per window. Default 5 per 900 s. */
   recoveryRateLimit?: { limit: number; windowSeconds: number };
@@ -124,7 +126,15 @@ export function createHumanKeyServer(options: HumanKeyServerOptions): HumanKeySe
   const operatorTokens = new TokenSet(options.operatorTokens ?? []);
   const sessionTtlSeconds = options.sessionTtlSeconds ?? 43200;
   const sessions = new SessionStore({ clock, authenticatedTtlSeconds: sessionTtlSeconds });
-  const ceremonies = new CeremonyService({ store: options.store, clock, verifier: options.verifier ?? new StandardWebAuthnVerifier(), signer: options.signer, requests, rp });
+  const ceremonies = new CeremonyService({
+    store: options.store,
+    clock,
+    verifier: options.verifier ?? new StandardWebAuthnVerifier(),
+    signer: options.signer,
+    requests,
+    rp,
+    ...(options.algorithms ? { algorithms: options.algorithms } : {}),
+  });
   const recovery = new RecoveryService({ store: options.store, clock, holdSeconds: options.recoveryHoldSeconds ?? 86400 });
   const status = new StatusService({ store: options.store, authorizedVerifiers: verifierTokens.ids().map((id) => VERIFIER_ID_PREFIX + id) });
   const secureCookies = rp.allowedOrigins.some((o) => o.startsWith('https:'));

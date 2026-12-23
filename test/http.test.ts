@@ -8,6 +8,7 @@ import { FixedClock } from '../src/core/clock.js';
 import { InMemoryRequestStore } from '../src/core/ceremony.js';
 import { Ed25519ReceiptSigner, trustStoreFromDescriptors, verifyControllerReceipt, type IssuerDescriptor } from '../src/core/receipt.js';
 import { InMemoryStore } from '../src/core/store.js';
+import { demoRoutes } from '../src/http/demo.js';
 import { createHumanKeyServer, type HumanKeyServer } from '../src/http/server.js';
 import { base64urlDecode, base64urlEncode } from '../src/util/base64url.js';
 import { utf8Encode } from '../src/util/bytes.js';
@@ -518,6 +519,40 @@ test('http: the owner can cancel a recovery case from a registered device; appea
     assert.equal(nothing.status, 202);
     assert.deepEqual(nothing.json, appealed.json);
     assert.equal(json(await lab.call('GET', `/v1/recovery/cases/${caseId2}`, { bearer: OPERATOR_TOKEN }))['state'], 'appealed');
+  } finally {
+    await lab.close();
+  }
+});
+
+test('http: the demo page is served with a strict CSP and its ballot route needs a session', async () => {
+  const lab = await startLab({ extraRoutes: demoRoutes() });
+  try {
+    const page = await lab.call('GET', '/');
+    assert.equal(page.status, 200);
+    assert.match(String(page.headers['content-type']), /^text\/html/);
+    assert.match(String(page.headers['content-security-policy']), /default-src 'none'; script-src 'self'/);
+    assert.match(page.text, /<script src="\/demo.js">/);
+    assert.match(String((await lab.call('GET', '/demo.js')).headers['content-type']), /^text\/javascript/);
+    assert.match(String((await lab.call('GET', '/demo.css')).headers['content-type']), /^text\/css/);
+    expectError(await lab.call('GET', '/demo.html'), 404, 'NOT_FOUND');
+    expectError(await lab.call('POST', '/v1/demo/ballot', { body: {} }), 401, 'AUTHENTICATION_REQUIRED');
+    const device = new TestAuthenticator({ seed: 'phone-1', algorithm: 'ES256' });
+    const { session } = await enrollNew(lab, device);
+    const ballot = await lab.call('POST', '/v1/demo/ballot', { body: {}, bearer: session });
+    assert.equal(ballot.status, 201, ballot.text);
+    const b = json(ballot) as { requestRef: string; action: Record<string, unknown> };
+    assert.equal(b.action['polity'], 'coop-a');
+    assert.equal(b.action['subject'], json(await lab.call('POST', '/v1/subjects', { body: { polity: 'coop-a' }, bearer: session }))['subject']);
+    const { finish } = await approveViaHttp(lab, device, session, b.requestRef);
+    assert.equal(finish.status, 200, finish.text);
+    // The demo is off by default: without extraRoutes the page and route do not exist.
+    const plain = await startLab();
+    try {
+      expectError(await plain.call('GET', '/'), 404, 'NOT_FOUND');
+      expectError(await plain.call('POST', '/v1/demo/ballot', { body: {}, bearer: session }), 404, 'NOT_FOUND');
+    } finally {
+      await plain.close();
+    }
   } finally {
     await lab.close();
   }

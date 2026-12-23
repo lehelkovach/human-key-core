@@ -89,6 +89,8 @@ export interface CeremonyServiceOptions {
   ceremonyTtlSeconds?: number;
   /** Receipt lifetime from verifiedAt. Default 60 s; always capped by the action's expiresAt. */
   receiptTtlSeconds?: number;
+  /** COSE algorithms offered at enrollment, in order of preference. Default EdDSA then ES256. */
+  algorithms?: readonly number[];
   random?: RandomSource;
 }
 
@@ -210,6 +212,7 @@ export class CeremonyService {
   private readonly rp: RelyingPartyConfig;
   private readonly ceremonyTtl: number;
   private readonly receiptTtl: number;
+  private readonly algorithms: readonly number[];
   private readonly random: RandomSource;
 
   constructor(options: CeremonyServiceOptions) {
@@ -221,8 +224,12 @@ export class CeremonyService {
     this.rp = options.rp;
     this.ceremonyTtl = options.ceremonyTtlSeconds ?? 120;
     this.receiptTtl = options.receiptTtlSeconds ?? 60;
+    this.algorithms = options.algorithms ?? SUPPORTED_COSE_ALGORITHMS;
     this.random = options.random ?? randomBytesOf;
     if (this.rp.allowedOrigins.length === 0) throw new Error('allowedOrigins must not be empty');
+    if (this.algorithms.length === 0 || this.algorithms.some((a) => !SUPPORTED_COSE_ALGORITHMS.includes(a))) {
+      throw new Error(`algorithms must be a nonempty subset of ${SUPPORTED_COSE_ALGORITHMS.join(', ')}`);
+    }
   }
 
   /**
@@ -276,7 +283,7 @@ export class CeremonyService {
           rp: { id: this.rp.rpId },
           user: { id: userHandle },
           challenge: ceremony.challenge,
-          pubKeyCredParams: SUPPORTED_COSE_ALGORITHMS.map((alg) => ({ type: 'public-key' as const, alg })),
+          pubKeyCredParams: this.algorithms.map((alg) => ({ type: 'public-key' as const, alg })),
           authenticatorSelection: { userVerification: 'required', residentKey: 'required' },
           attestation: 'none',
           timeout: this.ceremonyTtl * 1000,
