@@ -24,12 +24,16 @@ declare function structuredClone<T>(value: T): T;
 
 declare const console: {
   log(...data: unknown[]): void;
+  warn(...data: unknown[]): void;
   error(...data: unknown[]): void;
 };
 
 declare const process: {
   exitCode: number | undefined;
   argv: string[];
+  env: Record<string, string | undefined>;
+  on(event: 'SIGINT' | 'SIGTERM', listener: () => void): void;
+  exit(code?: number): never;
 };
 
 declare module 'node:crypto' {
@@ -77,6 +81,7 @@ declare module 'node:crypto' {
 
 declare module 'node:fs' {
   export function readFileSync(path: string, encoding: 'utf8'): string;
+  export function existsSync(path: string): boolean;
 }
 
 declare module 'node:path' {
@@ -104,6 +109,7 @@ declare module 'node:assert/strict' {
     deepEqual<T>(actual: unknown, expected: T, message?: string): asserts actual is T;
     notDeepEqual(actual: unknown, expected: unknown, message?: string): void;
     match(value: string, regex: RegExp, message?: string): void;
+    doesNotMatch(value: string, regex: RegExp, message?: string): void;
     fail(message?: string): never;
     throws(fn: () => unknown, expected?: RegExp | ((error: unknown) => boolean) | object, message?: string): void;
     rejects(
@@ -118,9 +124,68 @@ declare module 'node:assert/strict' {
 
 declare function setTimeout(callback: (...args: never[]) => void, delayMs?: number): unknown;
 
+declare class URLSearchParams {
+  get(name: string): string | null;
+  has(name: string): boolean;
+  keys(): IterableIterator<string>;
+}
+
 declare class URL {
   constructor(input: string, base?: string);
   readonly hostname: string;
   readonly origin: string;
   readonly protocol: string;
+  readonly pathname: string;
+  readonly search: string;
+  readonly searchParams: URLSearchParams;
+}
+
+declare function clearTimeout(handle: unknown): void;
+
+declare module 'node:http' {
+  export interface IncomingHttpHeaders {
+    [name: string]: string | string[] | undefined;
+  }
+  export class IncomingMessage {
+    readonly method?: string;
+    readonly url?: string;
+    readonly headers: IncomingHttpHeaders;
+    readonly statusCode?: number;
+    readonly socket: { remoteAddress?: string };
+    [Symbol.asyncIterator](): AsyncIterableIterator<Uint8Array>;
+    on(event: 'error', listener: (error: Error) => void): this;
+    destroy(error?: Error): void;
+  }
+  export class ServerResponse {
+    statusCode: number;
+    readonly headersSent: boolean;
+    setHeader(name: string, value: string | string[]): void;
+    end(data?: Uint8Array | string): void;
+  }
+  export interface AddressInfo {
+    address: string;
+    port: number;
+    family: string;
+  }
+  export class Server {
+    listen(port: number, host: string, callback?: () => void): this;
+    close(callback?: (error?: Error) => void): this;
+    closeAllConnections(): void;
+    address(): AddressInfo | string | null;
+    on(event: 'error', listener: (error: Error) => void): this;
+  }
+  export function createServer(handler: (req: IncomingMessage, res: ServerResponse) => void): Server;
+  export interface RequestOptions {
+    hostname: string;
+    port: number;
+    path: string;
+    method: string;
+    headers?: Record<string, string>;
+  }
+  export class ClientRequest {
+    write(chunk: Uint8Array | string): boolean;
+    end(): void;
+    on(event: 'error', listener: (error: Error) => void): this;
+  }
+  export function request(options: RequestOptions, callback: (res: IncomingMessage) => void): ClientRequest;
 }

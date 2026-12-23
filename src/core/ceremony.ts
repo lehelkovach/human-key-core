@@ -1,7 +1,8 @@
-// Enrollment and approval ceremonies (BUILD-HANDOFF §Proposed interfaces and
-// ceremony, items 1-3). This is the library behind the future HTTP surface:
-// /v1/enrollment/options, /v1/enrollment/finish, /v1/approval/options,
-// /v1/approval/finish, plus cancel.
+// Enrollment, approval and sign-in ceremonies (BUILD-HANDOFF §Proposed
+// interfaces and ceremony, items 1-3). This is the library behind the HTTP
+// surface in src/http: /v1/enrollment/options, /v1/enrollment/finish,
+// /v1/approval/options, /v1/approval/finish, /v1/session/options,
+// /v1/session/finish, plus cancel.
 //
 // Invariants enforced here:
 //   - every challenge is fresh, random and bound server-side to the ceremony's
@@ -16,7 +17,7 @@
 import { base64urlDecode, base64urlEncode } from '../util/base64url.js';
 import { randomBytesOf } from '../util/bytes.js';
 import { newId, type RandomSource } from '../util/ids.js';
-import { SUPPORTED_COSE_ALGORITHMS, VerificationError, type AssertionResponse, type RegistrationResponse, type WebAuthnVerifier } from '../authenticators/types.js';
+import { SUPPORTED_COSE_ALGORITHMS, VerificationError, type AssertionResponse, type RegistrationResponse, type VerifiedAuthentication, type WebAuthnVerifier } from '../authenticators/types.js';
 import { actionDigest } from '../canonical/digest.js';
 import type { Clock } from './clock.js';
 import { HumanKeyError } from './errors.js';
@@ -171,6 +172,33 @@ export interface ApprovalFinishInput {
 export interface ApprovalResult {
   receipt: ControllerReceipt;
   jws: string;
+}
+
+export interface SignInOptionsInput {
+  session: string;
+}
+
+/** A discoverable-credential assertion: no allowCredentials, the authenticator picks the passkey. */
+export interface SignInOptions {
+  ceremonyId: string;
+  publicKey: {
+    rpId: string;
+    challenge: string;
+    userVerification: 'required';
+    timeout: number;
+  };
+}
+
+export interface SignInFinishInput {
+  ceremonyId: string;
+  session: string;
+  response: AssertionResponse;
+}
+
+export interface SignInResult {
+  accountId: string;
+  credentialId: string;
+  credentialEpoch: number;
 }
 
 export class CeremonyService {
@@ -386,29 +414,7 @@ export class CeremonyService {
         if (account.credentialEpoch !== ceremony.epoch) throw new CeremonyError('STALE_EPOCH', 'the challenge was bound to a superseded credential epoch');
         return this.requireActiveCredential(tx, input.response.credentialId, account.accountId);
       });
-      let verified;
-      try {
-        verified = await this.verifier.verifyAuthentication({
-          response: input.response,
-          expectedChallenge: base64urlDecode(ceremony.challenge),
-          expectedOrigins: this.rp.allowedOrigins,
-          expectedRpId: this.rp.rpId,
-          requireUserVerification: true,
-          credential: {
-            credentialId: credential.credentialId,
-            publicKey: base64urlDecode(credential.publicKey),
-            algorithm: credential.algorithm,
-            signCount: credential.signCount,
-          },
-        });
-      } catch (error) {
-        if (error instanceof VerificationError && error.code === 'COUNTER_ANOMALY') {
-          // Clone or replay signal (WebAuthn §7.2 step 21). The stored counter is
-          // left as it was; the event lets the risk policy decide what follows.
-          await this.recordCounterAnomaly(credential, ceremony.ceremonyId);
-        }
-        throw error;
-      }
+      const verified = await this.verifyAssertion(ceremony, credential, input.response);
       if (!verified.userVerified) throw new CeremonyError('NOT_AUTHORIZED', 'user verification is required');
       const verifiedAt = this.clock.now();
       return await this.store.transaction((tx) => {
@@ -444,6 +450,69 @@ export class CeremonyService {
           deliveredAt: null,
         });
         return { receipt, jws };
+      });
+    } catch (error) {
+      await this.failCeremony(ceremony.ceremonyId);
+      throw error;
+    }
+  }
+
+  // ---- sign-in ----------------------------------------------------------
+
+  /**
+   * Establishes which account a device holds a passkey for, so the transport
+   * can bind a session to it (BUILD-HANDOFF item 2, "an authenticated
+   * session"). No action is involved and no receipt is issued; the assertion
+   * is verified exactly as an approval is, counter included.
+   */
+  async signInOptions(input: SignInOptionsInput): Promise<SignInOptions> {
+    const now = this.clock.now();
+    return this.store.transaction((tx) => {
+      const ceremony: CeremonyRecord = {
+        ceremonyId: newId('cer', this.random),
+        kind: 'sign-in',
+        accountId: null,
+        request: null,
+        purpose: 'sign-in',
+        session: input.session,
+        challenge: base64urlEncode(this.random(32)),
+        actionDigest: null,
+        subject: null,
+        polity: null,
+        epoch: null,
+        userHandle: null,
+        expiresAt: now + this.ceremonyTtl,
+        consumedAt: null,
+        status: 'pending',
+        createdAt: now,
+      };
+      tx.insertCeremony(ceremony);
+      return {
+        ceremonyId: ceremony.ceremonyId,
+        publicKey: { rpId: this.rp.rpId, challenge: ceremony.challenge, userVerification: 'required', timeout: this.ceremonyTtl * 1000 },
+      };
+    });
+  }
+
+  async signInFinish(input: SignInFinishInput): Promise<SignInResult> {
+    const ceremony = await this.loadPendingCeremony(input.ceremonyId, 'sign-in', input.session);
+    try {
+      const credential = await this.store.transaction((tx) => {
+        const found = tx.getCredential(input.response.credentialId);
+        if (!found) throw new CeremonyError('UNKNOWN_CREDENTIAL', 'credential is not registered');
+        this.requireActiveAccount(tx, found.accountId);
+        return this.requireActiveCredential(tx, found.credentialId, found.accountId);
+      });
+      const verified = await this.verifyAssertion(ceremony, credential, input.response);
+      if (!verified.userVerified) throw new CeremonyError('NOT_AUTHORIZED', 'user verification is required');
+      const now = this.clock.now();
+      return await this.store.transaction((tx) => {
+        const current = this.recheckPending(tx, ceremony.ceremonyId, now);
+        const account = this.requireActiveAccount(tx, credential.accountId);
+        this.requireActiveCredential(tx, credential.credentialId, account.accountId);
+        tx.updateCredential(credential.credentialId, { signCount: verified.newSignCount, backupState: verified.backupState });
+        tx.updateCeremony(current.ceremonyId, { status: 'completed', consumedAt: now, accountId: account.accountId, epoch: account.credentialEpoch });
+        return { accountId: account.accountId, credentialId: credential.credentialId, credentialEpoch: account.credentialEpoch };
       });
     } catch (error) {
       await this.failCeremony(ceremony.ceremonyId);
@@ -493,6 +562,32 @@ export class CeremonyService {
     if (!current) throw new CeremonyError('CEREMONY_NOT_FOUND', 'unknown ceremony');
     assertPending(current, now);
     return current;
+  }
+
+  /** Verifies an assertion against a stored credential; a stale counter is recorded before the refusal propagates. */
+  private async verifyAssertion(ceremony: CeremonyRecord, credential: CredentialRecord, response: AssertionResponse): Promise<VerifiedAuthentication> {
+    try {
+      return await this.verifier.verifyAuthentication({
+        response,
+        expectedChallenge: base64urlDecode(ceremony.challenge),
+        expectedOrigins: this.rp.allowedOrigins,
+        expectedRpId: this.rp.rpId,
+        requireUserVerification: true,
+        credential: {
+          credentialId: credential.credentialId,
+          publicKey: base64urlDecode(credential.publicKey),
+          algorithm: credential.algorithm,
+          signCount: credential.signCount,
+        },
+      });
+    } catch (error) {
+      if (error instanceof VerificationError && error.code === 'COUNTER_ANOMALY') {
+        // Clone or replay signal (WebAuthn §7.2 step 21). The stored counter is
+        // left as it was; the event lets the risk policy decide what follows.
+        await this.recordCounterAnomaly(credential, ceremony.ceremonyId);
+      }
+      throw error;
+    }
   }
 
   private async recordCounterAnomaly(credential: CredentialRecord, ceremonyId: string): Promise<void> {

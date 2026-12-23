@@ -46,7 +46,7 @@ export interface BindingRecord {
   createdAt: number;
 }
 
-export type CeremonyKind = 'enrollment' | 'approval';
+export type CeremonyKind = 'enrollment' | 'approval' | 'sign-in';
 export type CeremonyStatus = 'pending' | 'completed' | 'failed' | 'cancelled' | 'closed';
 
 export interface CeremonyRecord {
