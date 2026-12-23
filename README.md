@@ -16,6 +16,7 @@ This repository holds the design record. **There is no implementation yet.**
 | Document | What it covers |
 | --- | --- |
 | [`docs/TECHNICAL-DESIGN.md`](docs/TECHNICAL-DESIGN.md) | HumanKey v0.9 Technical Design Document — components, data flows, authentication protocol, cryptographic choices, risk analysis, open R&D questions |
+| [`docs/patronus/HUMANKEY-V0.md`](docs/patronus/HUMANKEY-V0.md) | HumanKey v0 for Patronus: passkey approval and recovery now; biometrics, tokens and ledgers deferred. Rungs in [`docs/patronus/LADDER.md`](docs/patronus/LADDER.md) |
 | [`docs/WHITEPAPER.md`](docs/WHITEPAPER.md) | Short whitepaper summary, plus a mapping from whitepaper terminology to the technical design |
 
 ## The idea in one pass
