@@ -1,51 +1,107 @@
 # human-key-core
 
-**Start here for the cyber-sovereignty design** · [White paper](docs/SOVEREIGNTY-WHITEPAPER.md) · [Coding agent handoff](docs/BUILD-HANDOFF.md) · [Shared test profile](https://github.com/lehelkovach/key-chain-network/blob/741eee771a89d28a665d9941d0d3a0f1b06b6082/docs/INTEGRATION-PROFILE.md)
+**Start here for the cyber-sovereignty design** · [White paper](docs/SOVEREIGNTY-WHITEPAPER.md) · [Build handoff (implementation spec)](docs/BUILD-HANDOFF.md) · [HumanKey v0 for Patronus](docs/patronus/HUMANKEY-V0.md) · [Shared test profile](https://github.com/lehelkovach/key-chain-network/blob/741eee771a89d28a665d9941d0d3a0f1b06b6082/docs/INTEGRATION-PROFILE.md)
 
-These are proposals and acceptance criteria. The build commands in the handoff describe future implementation work.
+**HumanKey** supplies evidence that a specific human controller, on a device
+they hold, approved a specific action — and nothing more. It does not decide
+who is a member (GovernChain's admission does), and it does not decide what an
+action may do (KeyChain's authorization does). The three claims are kept
+independently testable; see the [white paper](docs/SOVEREIGNTY-WHITEPAPER.md).
 
+## Current direction
 
-**HumanKey** is a design for consent-first, biometric-anchored, soulbound
-identity infrastructure — real-time proof that a specific human is present and
-approves a specific action, without a central party that can impersonate them.
+- **Passkeys first.** Approval is a WebAuthn assertion, with user verification
+  performed on the device, over a fresh challenge that the server bound to the
+  exact action, session, account epoch, purpose and deadline.
+- **Controller evidence, not identity.** HumanKey issues a signed
+  `ControllerReceipt` naming an opaque per-polity subject. It never states who
+  enrolled, whether a PIN or biometric was used, or whether the display was
+  trustworthy.
+- **Nothing speculative in the first cycle.** No biometric database, no
+  soulbound NFT, no public identity ledger, no global uniqueness claim. Those
+  parts of the original design return only with a measured need and their own
+  review ([HUMANKEY-V0](docs/patronus/HUMANKEY-V0.md), "When the deferred parts
+  come back").
+- **Recovery is a first-class, audited operation.** A hold, alerts to every
+  registered device, independent review for lost-all-device cases, atomic
+  credential rotation, and the same subject afterwards.
 
-This repository holds the design record. **There is no implementation yet.**
+## What is implemented
+
+This repository now contains `@human-key/core`, a strict TypeScript library
+with **zero runtime dependencies** (Node 22, `node:crypto`, `node:test`). It is
+the "first PR" of the [build handoff](docs/BUILD-HANDOFF.md), scoped to a
+library behind an in-memory transactional store.
+
+| Module | What it does |
+| --- | --- |
+| `src/canonical/` | RFC 8785 JCS subset and `actionDigest` for `civic-lab/0.1`; reproduces [`test/vectors/civic_lab_v0_1.json`](test/vectors/civic_lab_v0_1.json) byte for byte |
+| `src/core/records.ts` | Strict parse of `ballot.cast` and `explanation.read` (exact keys, allowed choices, 1–120 s lifetime, `issuedAt <= now < expiresAt`) with typed errors |
+| `src/core/store.ts` | The private records (account, credential, binding, ceremony, recovery_case, outbox) behind a `Store.transaction(fn)` interface, plus an in-memory implementation that is atomic and serialized |
+| `src/authenticators/` | WebAuthn-shaped `Authenticator` and `WebAuthnVerifier` interfaces with real byte formats; an Ed25519 verifier over `node:crypto`; a **test-only** deterministic `TestAuthenticator` on its own entry point |
+| `src/core/ceremony.ts` | Enrollment and approval options/finish and cancel: fresh server-bound challenges, origin allowlist, RP ID, ceremony type, user verification, one challenge one attempt, re-resolution of the immutable action at finish, consume-and-receipt in one transaction |
+| `src/core/receipt.ts` | `ControllerReceipt` as a compact EdDSA JWS (`typ: civic-lab/ControllerReceipt+jws`, `kid` = RFC 7638 JWK thumbprint, canonical JSON segments), `verifyControllerReceipt`, `checkReceiptStatus`, issuer descriptors; deterministic example in [`test/vectors/controller_receipt_example.json`](test/vectors/controller_receipt_example.json) |
+| `src/core/recovery.ts` | Recovery cases with hold, outbox alerts, review, denial and appeal, and atomic completion (revoke, bump epoch, close ceremonies, emit revocation) |
+| `src/status.ts` | Private `status(subject, polity) → {epoch, active}` for authorized verifiers only |
+
+```sh
+npm install          # typescript is the only (dev) dependency
+npm test             # build, then node:test against the acceptance scenarios
+npm run demo:recovery
+```
+
+The tests cover the handoff's acceptance list: enrollment then verified
+approval; failure for wrong origin, RP ID, session, purpose, stale epoch,
+missing user verification, changed proposal, cancelled request and concurrent
+duplicate finishes; two authenticators on one account; two polities with
+different subjects that stay stable after recovery; loss of all authenticators
+followed by recovery, with the old receipt rejected and a new approval accepted
+for the same subject; and no account or credential identifier in any receipt.
+
+### Still planned
+
+- **SQL store.** The `Store` interface is the seam; a transactional SQL
+  implementation with pinned migrations is the next step. Today only the
+  in-memory store exists, so nothing here is durable.
+- **Real WebAuthn adapter.** `Ed25519WebAuthnVerifier` covers the EdDSA /
+  "none"-attestation subset for the test authenticator. A production
+  deployment plugs a maintained WebAuthn library in behind `WebAuthnVerifier`
+  and pairs it with a real browser; `TestAuthenticator` is never a default.
+- **HTTP surface.** `/v1/enrollment/*`, `/v1/approval/*`, `/v1/recovery` and
+  the private status endpoint are not yet exposed; the library methods map to
+  them one to one. Rate limiting and generic replies for the recovery channel
+  belong to that layer.
+- **Admission adapter.** Membership status (provider, domain, assurance,
+  active, expiry, appeal reference) stays in the polity's admission service;
+  the adapter described in the handoff is not started.
+
+A passing simulation is not a production voting system. Consenting volunteers,
+accessibility testing and dispute handling come before any real decision.
 
 ## Documents
 
 | Document | What it covers |
 | --- | --- |
-| [`docs/TECHNICAL-DESIGN.md`](docs/TECHNICAL-DESIGN.md) | HumanKey v0.9 Technical Design Document — components, data flows, authentication protocol, cryptographic choices, risk analysis, open R&D questions |
+| [`docs/SOVEREIGNTY-WHITEPAPER.md`](docs/SOVEREIGNTY-WHITEPAPER.md) | What a digital institution can know about a human; the claims HumanKey makes and does not make |
+| [`docs/BUILD-HANDOFF.md`](docs/BUILD-HANDOFF.md) | Implementation spec: records, interfaces, ceremony, acceptance tests, cross-repository contract |
 | [`docs/patronus/HUMANKEY-V0.md`](docs/patronus/HUMANKEY-V0.md) | HumanKey v0 for Patronus: passkey approval and recovery now; biometrics, tokens and ledgers deferred. Rungs in [`docs/patronus/LADDER.md`](docs/patronus/LADDER.md) |
-| [`docs/WHITEPAPER.md`](docs/WHITEPAPER.md) | Short whitepaper summary, plus a mapping from whitepaper terminology to the technical design |
 
-## The idea in one pass
+## Historical design (v0.9)
 
-A person registers once: live face and voice capture under liveness conditions,
-a spoken randomized passphrase, and live challenge questions. The captured
-biometrics become embeddings that are hashed, encrypted, and stored off-chain in
-a vault the user holds the keys to. A non-transferable (soulbound) token is
-minted and anchored to a slow Layer 1 chain as the durable identity record.
+[`docs/TECHNICAL-DESIGN.md`](docs/TECHNICAL-DESIGN.md) and
+[`docs/WHITEPAPER.md`](docs/WHITEPAPER.md) record the original July 2025
+design: live face and voice capture under liveness conditions, biometric
+embeddings in a user-held vault, a soulbound token anchored to a Layer 1 chain,
+decentralized verification nodes and a Layer 2 DAG for authentication traffic,
+with biometric rebinding as a first-class operation.
 
-Afterwards, every use of that identity runs through a local **Guardian Agent**
-that the user controls. The Guardian prompts for live capture, forwards the
-result to decentralized verification nodes, and — only with the user's explicit
-approval — signs the request. Fast authentication traffic settles on a Layer 2
-DAG; only identity creation, revocation and attestation events reach Layer 1.
-
-Biometrics drift as people age, so the design treats rebinding as a first-class
-operation rather than an exception: a user can update their biometric anchor
-through a multi-factor recovery protocol without losing the identity link.
-
-## Design status
-
-Everything here is a draft at the design stage. The technical design names the
-parts that are still unresolved, notably:
-
-- How to encode and match biometric features with minimum leakage.
-- How to generate challenge questions without a central dataset.
-- Where the Guardian Agent should live (mobile OS, browser extension, HSM).
-- Whether zkSNARK-based biometric proofs are fast enough for real-time use.
+They are kept as the long-term vision and as the record of where the project
+started. **Where they conflict with the documents above, they are superseded**:
+the first cycle collects no biometrics, mints no token, writes no public
+ledger and claims no global uniqueness. What survives directly is the
+user-controlled approval surface (the Guardian, now a passkey ceremony) and
+rebinding as the common case (now recovery). The mapping is in
+[HUMANKEY-V0](docs/patronus/HUMANKEY-V0.md), "Mapping from the v0.9 design".
 
 ## Related projects
 
