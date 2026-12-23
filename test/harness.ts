@@ -77,9 +77,9 @@ export async function enrollAdditional(lab: Lab, authenticator: TestAuthenticato
 let requestCounter = 100;
 
 /** A ballot.cast action for `subject`, valid at NOW, with a fresh request reference. */
-export function ballotFor(subject: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+export function ballotFor(subject: string, overrides: Record<string, unknown> = {}, now = NOW): Record<string, unknown> {
   requestCounter += 1;
-  return { ...BALLOT_VECTOR, request: `req-${requestCounter}`, subject, issuedAt: NOW - 60, expiresAt: NOW + 60, ...overrides };
+  return { ...BALLOT_VECTOR, request: `req-${requestCounter}`, subject, issuedAt: now - 60, expiresAt: now + 60, ...overrides };
 }
 
 export function readFor(actorKind: 'human' | 'agent', overrides: Record<string, unknown> = {}): Record<string, unknown> {

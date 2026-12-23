@@ -535,9 +535,14 @@ export class CeremonyService {
         return;
       }
       case 'recovery-case': {
+        // A completed case authorizes exactly the first device of the new epoch.
+        // Further devices attach through an authenticated session on that device.
         const recoveryCase = tx.getRecoveryCase(authorization.caseId);
         if (!recoveryCase || recoveryCase.accountId !== account.accountId || recoveryCase.state !== 'completed' || recoveryCase.completedEpoch !== account.credentialEpoch) {
           throw new CeremonyError('NOT_AUTHORIZED', 'recovery case does not authorize enrollment for this account');
+        }
+        if (tx.listCredentials(account.accountId).some((c) => c.status === 'active')) {
+          throw new CeremonyError('NOT_AUTHORIZED', 'recovery case was already used to attach a device');
         }
         return;
       }
