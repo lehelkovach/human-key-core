@@ -29,24 +29,29 @@ independently testable; see the [white paper](docs/SOVEREIGNTY-WHITEPAPER.md).
 ## What is implemented
 
 This repository now contains `@human-key/core`, a strict TypeScript library
-with **zero runtime dependencies** (Node 22, `node:crypto`, `node:test`). It is
-the "first PR" of the [build handoff](docs/BUILD-HANDOFF.md), scoped to a
-library behind an in-memory transactional store.
+and HTTP service with **zero runtime dependencies** (Node 22, `node:crypto`,
+`node:http`, `node:test`). It covers the [build handoff](docs/BUILD-HANDOFF.md)
+up to, but not including, a durable store and the admission adapter.
 
 | Module | What it does |
 | --- | --- |
 | `src/canonical/` | RFC 8785 JCS subset and `actionDigest` for `civic-lab/0.1`; reproduces [`test/vectors/civic_lab_v0_1.json`](test/vectors/civic_lab_v0_1.json) byte for byte |
 | `src/core/records.ts` | Strict parse of `ballot.cast` and `explanation.read` (exact keys, allowed choices, 1–120 s lifetime, `issuedAt <= now < expiresAt`) with typed errors |
 | `src/core/store.ts` | The private records (account, credential, binding, ceremony, recovery_case, outbox) behind a `Store.transaction(fn)` interface, plus an in-memory implementation that is atomic and serialized |
-| `src/authenticators/` | WebAuthn-shaped `Authenticator` and `WebAuthnVerifier` interfaces with real byte formats; an Ed25519 verifier over `node:crypto`; a **test-only** deterministic `TestAuthenticator` on its own entry point |
-| `src/core/ceremony.ts` | Enrollment and approval options/finish and cancel: fresh server-bound challenges, origin allowlist, RP ID, ceremony type, user verification, one challenge one attempt, re-resolution of the immutable action at finish, consume-and-receipt in one transaction |
+| `src/authenticators/webauthn/` | The production `StandardWebAuthnVerifier` over `node:crypto` alone: a minimal CBOR decoder, COSE keys for ES256 (P-256) and EdDSA (Ed25519), strict DER handling for ECDSA signatures, attestation `none` and packed self-attestation (other formats and certificate chains are refused with a typed error, not pretended), rpIdHash, UP/UV flags, AAGUID, monotonic signature counter |
+| `src/authenticators/` | WebAuthn-shaped `Authenticator` and `WebAuthnVerifier` interfaces with real byte formats; the older Ed25519-only verifier; a **test-only** deterministic `TestAuthenticator` (EdDSA or ES256, `none` or packed, stale counters on request) on its own entry point |
+| `src/core/ceremony.ts` | Enrollment, approval and sign-in options/finish and cancel: fresh server-bound challenges, origin allowlist, RP ID, ceremony type, user verification, one challenge one attempt, re-resolution of the immutable action at finish, consume-and-receipt in one transaction, counter anomalies recorded as `credential.counter_anomaly` events |
 | `src/core/receipt.ts` | `ControllerReceipt` as a compact EdDSA JWS (`typ: civic-lab/ControllerReceipt+jws`, `kid` = RFC 7638 JWK thumbprint, canonical JSON segments), `verifyControllerReceipt`, `checkReceiptStatus`, issuer descriptors; deterministic example in [`test/vectors/controller_receipt_example.json`](test/vectors/controller_receipt_example.json) |
 | `src/core/recovery.ts` | Recovery cases with hold, outbox alerts, review, denial and appeal, and atomic completion (revoke, bump epoch, close ceremonies, emit revocation) |
 | `src/status.ts` | Private `status(subject, polity) → {epoch, active}` for authorized verifiers only |
+| `src/http/` | The HTTP surface over `node:http` ([`docs/HTTP-API.md`](docs/HTTP-API.md)): enrollment, approval and sign-in routes, subjects, receipt verification, the rate-limited generic recovery channel with owner cancel and operator review, `PUT /v1/requests/:ref` into the trusted request store, `GET /v1/status/:polity/:subject` behind verifier tokens, `/.well-known/humankey/issuer.json`; opaque `HttpOnly SameSite=Strict` cookie or bearer sessions; JSON only with exact-member validation; configuration from `HUMANKEY_*` ([`.env.example`](.env.example)) |
+| `web/` | The browser demo served at `GET /`: enrol a passkey, approve the sample ballot, see and verify the receipt JWS, replay the finished ceremony and watch it fail |
 
 ```sh
-npm install          # typescript is the only (dev) dependency
-npm test             # build, then node:test against the acceptance scenarios
+npm install              # typescript is the only (dev) dependency
+npm test                 # build, then node:test against the acceptance scenarios (software authenticator)
+npm run test:webauthn    # the same flow with a real passkey in headless Chromium (needs a global Playwright; skips otherwise)
+npm run serve            # HTTP service; see .env.example (set HUMANKEY_EPHEMERAL_KEY=1 to try it without a seed)
 npm run demo:recovery
 ```
 
@@ -57,20 +62,31 @@ duplicate finishes; two authenticators on one account; two polities with
 different subjects that stay stable after recovery; loss of all authenticators
 followed by recovery, with the old receipt rejected and a new approval accepted
 for the same subject; and no account or credential identifier in any receipt.
+The verifier has its own vectors built from `node:crypto` keys for both
+algorithms (wrong rpIdHash, missing UV, wrong challenge, origin not allowed,
+counter regression, unsupported attestation formats, malformed CBOR). The HTTP
+tests run the routes through a `node:http` client, and `npm run test:webauthn`
+drives the demo page in headless Chromium with a CDP virtual authenticator:
+enrol, approve, verify, replay refused, counter advanced, sign back in — once
+with an EdDSA passkey and once with ES256.
 
 ### Still planned
 
 - **SQL store.** The `Store` interface is the seam; a transactional SQL
   implementation with pinned migrations is the next step. Today only the
-  in-memory store exists, so nothing here is durable.
-- **Real WebAuthn adapter.** `Ed25519WebAuthnVerifier` covers the EdDSA /
-  "none"-attestation subset for the test authenticator. A production
-  deployment plugs a maintained WebAuthn library in behind `WebAuthnVerifier`
-  and pairs it with a real browser; `TestAuthenticator` is never a default.
-- **HTTP surface.** `/v1/enrollment/*`, `/v1/approval/*`, `/v1/recovery` and
-  the private status endpoint are not yet exposed; the library methods map to
-  them one to one. Rate limiting and generic replies for the recovery channel
-  belong to that layer.
+  in-memory store exists, so nothing here is durable: `npm run serve` loses
+  accounts, credentials, cases and sessions on restart.
+- **Attestation beyond self-attestation.** The verifier accepts `none` and
+  packed self-attestation, which is what passkeys return under
+  `attestation: "none"`. Certificate-chain attestation and authenticator
+  metadata (for risk policy on AAGUIDs) are refused rather than checked.
+- **Outbox delivery.** Alerts and revocation events are written to the outbox
+  atomically but nothing delivers them yet; the recovery case id reaches the
+  owner only through that channel, so a deployment needs a delivery worker.
+- **Operational hardening.** The request store should become the GovernChain
+  integration instead of `PUT /v1/requests`; the signing key should come from a
+  key store rather than a seed; rate limiting is per process and per remote
+  address; the demo routes must be off outside demonstrations.
 - **Admission adapter.** Membership status (provider, domain, assurance,
   active, expiry, appeal reference) stays in the polity's admission service;
   the adapter described in the handoff is not started.
@@ -84,6 +100,7 @@ accessibility testing and dispute handling come before any real decision.
 | --- | --- |
 | [`docs/SOVEREIGNTY-WHITEPAPER.md`](docs/SOVEREIGNTY-WHITEPAPER.md) | What a digital institution can know about a human; the claims HumanKey makes and does not make |
 | [`docs/BUILD-HANDOFF.md`](docs/BUILD-HANDOFF.md) | Implementation spec: records, interfaces, ceremony, acceptance tests, cross-repository contract |
+| [`docs/HTTP-API.md`](docs/HTTP-API.md) | Route contract of the HTTP service with curl examples and the environment variables |
 | [`docs/patronus/HUMANKEY-V0.md`](docs/patronus/HUMANKEY-V0.md) | HumanKey v0 for Patronus: passkey approval and recovery now; biometrics, tokens and ledgers deferred. Rungs in [`docs/patronus/LADDER.md`](docs/patronus/LADDER.md) |
 
 ## Historical design (v0.9)
