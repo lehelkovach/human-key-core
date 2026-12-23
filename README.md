@@ -1,5 +1,10 @@
 # human-key-core
 
+**Start here for the cyber-sovereignty design** · [White paper](docs/SOVEREIGNTY-WHITEPAPER.md) · [Coding agent handoff](docs/BUILD-HANDOFF.md) · [Shared test profile](https://github.com/lehelkovach/key-chain-network/blob/741eee771a89d28a665d9941d0d3a0f1b06b6082/docs/INTEGRATION-PROFILE.md)
+
+These are proposals and acceptance criteria. The build commands in the handoff describe future implementation work.
+
+
 **HumanKey** is a design for consent-first, biometric-anchored, soulbound
 identity infrastructure — real-time proof that a specific human is present and
 approves a specific action, without a central party that can impersonate them.
