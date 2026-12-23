@@ -35,6 +35,8 @@ export interface TestAuthenticatorOptions {
   countSignatures?: boolean;
   backupEligible?: boolean;
   backupState?: boolean;
+  /** Misbehaviour: put this RP ID's hash in authenticatorData instead of the requested one. Default null. */
+  spoofRpId?: string | null;
 }
 
 interface StoredCredential {
@@ -58,6 +60,7 @@ export class TestAuthenticator implements Authenticator {
   countSignatures: boolean;
   backupEligible: boolean;
   backupState: boolean;
+  spoofRpId: string | null;
 
   constructor(options: TestAuthenticatorOptions) {
     this.seed = typeof options.seed === 'string' ? utf8Encode(options.seed) : options.seed;
@@ -65,6 +68,7 @@ export class TestAuthenticator implements Authenticator {
     this.countSignatures = options.countSignatures ?? true;
     this.backupEligible = options.backupEligible ?? false;
     this.backupState = options.backupState ?? false;
+    this.spoofRpId = options.spoofRpId ?? null;
   }
 
   async register(request: RegistrationRequest): Promise<RegistrationResponse> {
@@ -105,7 +109,7 @@ export class TestAuthenticator implements Authenticator {
     const [id, cred] = chosen;
     if (this.countSignatures) cred.signCount += 1;
     const clientDataJSON = encodeClientData({ type: 'webauthn.get', challenge: base64urlEncode(request.challenge), origin: request.origin, crossOrigin: false });
-    const authenticatorData = encodeAuthenticatorData({ rpId: request.rpId, flags: this.flags(), signCount: cred.signCount });
+    const authenticatorData = encodeAuthenticatorData({ rpId: this.spoofRpId ?? request.rpId, flags: this.flags(), signCount: cred.signCount });
     const signature = sign(null, signedData(authenticatorData, clientDataJSON), cred.privateKey);
     const response: AssertionResponse = { credentialId: id, clientDataJSON, authenticatorData, signature, userHandle: cred.userHandle };
     this.lastAssertion = cloneAssertion(response);
