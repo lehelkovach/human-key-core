@@ -1,0 +1,35 @@
+{
+  "name": "@human-key/core",
+  "version": "0.1.0",
+  "description": "HumanKey: passkey-bound controller evidence for the civic-lab/0.1 profile. Library with an in-memory transactional store; no runtime dependencies.",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    },
+    "./test-authenticator": {
+      "types": "./dist/src/authenticators/test-authenticator.d.ts",
+      "default": "./dist/src/authenticators/test-authenticator.js"
+    }
+  },
+  "files": [
+    "dist/src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test \"dist/test/**/*.test.js\"",
+    "demo:recovery": "npm run build && node dist/demo/recovery.js"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "6.0.2"
+  }
+}
