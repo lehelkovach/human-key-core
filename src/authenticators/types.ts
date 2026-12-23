@@ -7,8 +7,12 @@ import { HumanKeyError } from '../core/errors.js';
 
 export type UserVerificationRequirement = 'required' | 'preferred' | 'discouraged';
 
-/** COSE algorithm identifier for EdDSA (Ed25519). The only algorithm this package verifies. */
+/** COSE algorithm identifier for EdDSA (Ed25519). */
 export const COSE_ALG_EDDSA = -8;
+/** COSE algorithm identifier for ES256 (ECDSA over P-256 with SHA-256), the algorithm every passkey platform supports. */
+export const COSE_ALG_ES256 = -7;
+/** Algorithms offered at enrollment, in order of preference. */
+export const SUPPORTED_COSE_ALGORITHMS: readonly number[] = [COSE_ALG_EDDSA, COSE_ALG_ES256];
 
 export interface RegistrationRequest {
   rpId: string;
@@ -19,11 +23,18 @@ export interface RegistrationRequest {
   pubKeyCredParams: number[];
 }
 
-/** What the client returns from navigator.credentials.create(), minus attestation (we use "none"). */
+/**
+ * What the client returns from navigator.credentials.create(). A browser
+ * supplies `attestationObject` (CBOR: fmt, attStmt, authData); the standard
+ * verifier requires it. `authenticatorData` alone is the shape of the older
+ * Ed25519 verifier and the test authenticator; when both are present they
+ * must agree byte for byte.
+ */
 export interface RegistrationResponse {
   credentialId: string; // base64url
   clientDataJSON: Uint8Array;
-  authenticatorData: Uint8Array;
+  attestationObject?: Uint8Array;
+  authenticatorData?: Uint8Array;
   transports?: string[];
 }
 
@@ -71,8 +82,13 @@ export interface VerifyRegistrationInput {
 
 export interface VerifiedRegistration {
   credentialId: string; // base64url
-  publicKey: Uint8Array; // raw Ed25519 public key
+  /** Raw public key: 32 bytes for Ed25519, the 65-byte uncompressed point for P-256. */
+  publicKey: Uint8Array;
   algorithm: number;
+  /** Authenticator model identifier from attested credential data, lowercase hex (32 chars); all zeros for "none" attestation on most platforms. */
+  aaguid: string;
+  /** Attestation format that was verified: "none" or "packed" (self-attestation). */
+  attestationFormat: 'none' | 'packed';
   signCount: number;
   userVerified: boolean;
   backupEligible: boolean;
@@ -111,16 +127,20 @@ export type VerificationErrorCode =
   | 'UNSUPPORTED_ALGORITHM'
   | 'CREDENTIAL_MISMATCH'
   | 'INVALID_SIGNATURE'
-  | 'COUNTER_ANOMALY';
+  | 'COUNTER_ANOMALY'
+  | 'MALFORMED_CBOR'
+  | 'MALFORMED_ATTESTATION'
+  | 'UNSUPPORTED_ATTESTATION_FORMAT'
+  | 'INVALID_ATTESTATION_SIGNATURE';
 
 export class VerificationError extends HumanKeyError<VerificationErrorCode> {}
 
 /**
- * Server side of a WebAuthn ceremony. This is the seam for a maintained
- * WebAuthn library: an adapter that wraps, for example, SimpleWebAuthn's
- * verifyRegistrationResponse/verifyAuthenticationResponse and maps its output
- * onto VerifiedRegistration/VerifiedAuthentication can be injected into
- * HumanKey in place of Ed25519WebAuthnVerifier without changing ceremony.ts.
+ * Server side of a WebAuthn ceremony. StandardWebAuthnVerifier (ES256 and
+ * EdDSA, "none" and packed self-attestation, node:crypto only) is the
+ * production implementation; Ed25519WebAuthnVerifier is the older EdDSA-only
+ * one. An adapter over an external WebAuthn library can also implement this
+ * interface and be injected without changing ceremony.ts.
  */
 export interface WebAuthnVerifier {
   verifyRegistration(input: VerifyRegistrationInput): Promise<VerifiedRegistration>;

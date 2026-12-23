@@ -129,13 +129,13 @@ test('authenticatorData parses back to its fields', async () => {
   const a = new TestAuthenticator({ seed: 'device-1', backupEligible: true, backupState: true });
   const challenge = randomBytesOf(32);
   const response = await a.register({ rpId: RP_ID, origin: ORIGIN, challenge, userHandle: randomBytesOf(32), userVerification: 'required', pubKeyCredParams: [COSE_ALG_EDDSA] });
-  const parsed = parseAuthenticatorData(response.authenticatorData);
+  const parsed = parseAuthenticatorData(response.authenticatorData!);
   assert.equal(parsed.flags & 0x01, 0x01);
   assert.equal(parsed.flags & 0x04, 0x04);
   assert.equal(parsed.flags & 0x18, 0x18);
   assert.ok(parsed.attestedCredential);
   assert.equal(parsed.attestedCredential.publicKey.length, 32);
-  assert.throws(() => parseAuthenticatorData(response.authenticatorData.slice(0, 36)), (e) => codeOf(e) === 'MALFORMED_AUTHENTICATOR_DATA');
+  assert.throws(() => parseAuthenticatorData(response.authenticatorData!.slice(0, 36)), (e) => codeOf(e) === 'MALFORMED_AUTHENTICATOR_DATA');
   const verified = await verifier.verifyRegistration({ response, expectedChallenge: challenge, expectedOrigins: ORIGINS, expectedRpId: RP_ID, requireUserVerification: true });
   assert.equal(verified.backupEligible, true);
   assert.equal(verified.backupState, true);

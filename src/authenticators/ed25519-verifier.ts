@@ -1,11 +1,12 @@
 // Server-side verification of WebAuthn registration and authentication
-// responses for the Ed25519 / "none" attestation subset, over node:crypto.
+// responses for the Ed25519 subset, over node:crypto, working from
+// authenticatorData alone (no attestation object).
 //
-// This is deliberately small. It verifies exactly what the ceremony layer
-// needs (type, challenge, origin allowlist, RP ID hash, UP/UV flags, signature,
-// counter) and nothing it cannot (attestation statements, extensions, other
-// algorithms). A production deployment replaces it with an adapter over a
-// maintained WebAuthn library implementing the same WebAuthnVerifier interface.
+// This is the original, deliberately small verifier. It remains for callers
+// that only ever see EdDSA credentials without attestation objects (the test
+// authenticator's native shape). Production deployments use
+// StandardWebAuthnVerifier in ./webauthn/, which also handles ES256 and the
+// attestation object a browser returns.
 
 import { createPrivateKey, createPublicKey, verify, type KeyObject } from 'node:crypto';
 import { base64urlDecode, base64urlEncode } from '../util/base64url.js';
@@ -51,6 +52,7 @@ export class Ed25519WebAuthnVerifier implements WebAuthnVerifier {
   async verifyRegistration(input: VerifyRegistrationInput): Promise<VerifiedRegistration> {
     const { response } = input;
     checkClientData(response.clientDataJSON, 'webauthn.create', input.expectedChallenge, input.expectedOrigins);
+    if (!response.authenticatorData) throw new VerificationError('MALFORMED_AUTHENTICATOR_DATA', 'this verifier requires authenticatorData');
     const authData = parseAuthenticatorData(response.authenticatorData);
     checkRpIdHash(authData.rpIdHash, input.expectedRpId);
     const userVerified = checkFlags(authData.flags, input.requireUserVerification);
@@ -68,6 +70,8 @@ export class Ed25519WebAuthnVerifier implements WebAuthnVerifier {
       credentialId,
       publicKey: authData.attestedCredential.publicKey,
       algorithm: COSE_ALG_EDDSA,
+      aaguid: Array.from(authData.attestedCredential.aaguid, (b) => b.toString(16).padStart(2, '0')).join(''),
+      attestationFormat: 'none',
       signCount: authData.signCount,
       userVerified,
       backupEligible: (authData.flags & FLAG_BE) !== 0,

@@ -33,9 +33,16 @@ declare const process: {
 };
 
 declare module 'node:crypto' {
+  export interface JsonWebKey {
+    kty?: string;
+    crv?: string;
+    x?: string;
+    y?: string;
+    d?: string;
+  }
   export interface KeyObject {
     readonly type: 'private' | 'public' | 'secret';
-    export(options: { format: 'jwk' }): { kty?: string; crv?: string; x?: string; d?: string };
+    export(options: { format: 'jwk' }): JsonWebKey;
     export(options: { format: 'der'; type: 'pkcs8' | 'spki' }): Uint8Array;
   }
   export interface Hash {
@@ -46,15 +53,26 @@ declare module 'node:crypto' {
     update(data: Uint8Array | string): Hmac;
     digest(): Uint8Array;
   }
+  /** Key plus signature-encoding options for ECDSA. */
+  export interface SignKeyInput {
+    key: KeyObject;
+    dsaEncoding?: 'der' | 'ieee-p1363';
+  }
+  export interface ECDH {
+    setPrivateKey(key: Uint8Array): void;
+    getPublicKey(): Uint8Array;
+  }
+  export function createECDH(curve: 'prime256v1'): ECDH;
   export function createHash(algorithm: 'sha256'): Hash;
   export function createHmac(algorithm: 'sha256', key: Uint8Array): Hmac;
   export function randomBytes(size: number): Uint8Array;
   export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean;
   export function generateKeyPairSync(type: 'ed25519'): { publicKey: KeyObject; privateKey: KeyObject };
-  export function createPrivateKey(key: { key: Uint8Array; format: 'der'; type: 'pkcs8' }): KeyObject;
-  export function createPublicKey(key: { key: Uint8Array; format: 'der'; type: 'spki' } | KeyObject): KeyObject;
-  export function sign(algorithm: null, data: Uint8Array, key: KeyObject): Uint8Array;
-  export function verify(algorithm: null, data: Uint8Array, key: KeyObject, signature: Uint8Array): boolean;
+  export function generateKeyPairSync(type: 'ec', options: { namedCurve: 'P-256' }): { publicKey: KeyObject; privateKey: KeyObject };
+  export function createPrivateKey(key: { key: Uint8Array; format: 'der'; type: 'pkcs8' } | { key: JsonWebKey; format: 'jwk' }): KeyObject;
+  export function createPublicKey(key: { key: Uint8Array; format: 'der'; type: 'spki' } | { key: JsonWebKey; format: 'jwk' } | KeyObject): KeyObject;
+  export function sign(algorithm: 'sha256' | null, data: Uint8Array, key: KeyObject | SignKeyInput): Uint8Array;
+  export function verify(algorithm: 'sha256' | null, data: Uint8Array, key: KeyObject | SignKeyInput, signature: Uint8Array): boolean;
 }
 
 declare module 'node:fs' {

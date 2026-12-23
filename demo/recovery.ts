@@ -4,7 +4,7 @@
 // new approval is accepted for the same subject. Everything runs in memory
 // with a fixed clock; no network, no real passkeys.
 
-import { Ed25519WebAuthnVerifier } from '../src/authenticators/ed25519-verifier.js';
+import { StandardWebAuthnVerifier } from '../src/authenticators/webauthn/verifier.js';
 import { TestAuthenticator } from '../src/authenticators/test-authenticator.js';
 import { FixedClock } from '../src/core/clock.js';
 import { CeremonyService, InMemoryRequestStore } from '../src/core/ceremony.js';
@@ -27,7 +27,7 @@ const store = new InMemoryStore();
 const clock = new FixedClock(START);
 const signer = Ed25519ReceiptSigner.generate('humankey-lab');
 const requests = new InMemoryRequestStore();
-const humankey = new CeremonyService({ store, clock, verifier: new Ed25519WebAuthnVerifier(), signer, requests, rp: RP });
+const humankey = new CeremonyService({ store, clock, verifier: new StandardWebAuthnVerifier(), signer, requests, rp: RP });
 const recovery = new RecoveryService({ store, clock, holdSeconds: HOLD_SECONDS });
 const status = new StatusService({ store, authorizedVerifiers: ['keychain-lab'] }).authorize('keychain-lab');
 const trust = trustStoreFor(signer);

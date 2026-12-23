@@ -105,11 +105,11 @@ test('credentials and ceremonies require an existing account and unique ids', as
   const store = new InMemoryStore();
   await store.transaction((tx) => {
     assert.throws(
-      () => tx.insertCredential({ credentialId: 'c1', accountId: 'nope', publicKey: 'pk', algorithm: -8, signCount: 0, backupEligible: false, backupState: false, status: 'active', epoch: 1, createdAt: 1, revokedAt: null }),
+      () => tx.insertCredential({ credentialId: 'c1', accountId: 'nope', publicKey: 'pk', algorithm: -8, aaguid: null, signCount: 0, backupEligible: false, backupState: false, status: 'active', epoch: 1, createdAt: 1, revokedAt: null }),
       (e: unknown) => e instanceof StoreError && e.code === 'NOT_FOUND',
     );
     tx.insertAccount(account('a1'));
-    const cred = { credentialId: 'c1', accountId: 'a1', publicKey: 'pk', algorithm: -8, signCount: 0, backupEligible: false, backupState: false, status: 'active' as const, epoch: 1, createdAt: 1, revokedAt: null };
+    const cred = { credentialId: 'c1', accountId: 'a1', publicKey: 'pk', algorithm: -8, aaguid: null, signCount: 0, backupEligible: false, backupState: false, status: 'active' as const, epoch: 1, createdAt: 1, revokedAt: null };
     tx.insertCredential(cred);
     assert.throws(() => tx.insertCredential({ ...cred, accountId: 'a1' }), (e: unknown) => e instanceof StoreError && e.code === 'DUPLICATE_KEY');
     assert.equal(tx.listCredentials('a1').length, 1);

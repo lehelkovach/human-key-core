@@ -23,8 +23,12 @@ export type CredentialStatus = 'active' | 'revoked';
 export interface CredentialRecord {
   credentialId: string; // base64url
   accountId: string;
-  publicKey: string; // base64url raw Ed25519 public key (32 bytes)
-  algorithm: number; // COSE algorithm identifier; -8 = EdDSA
+  /** base64url raw public key: 32 bytes (Ed25519) or the 65-byte uncompressed P-256 point. */
+  publicKey: string;
+  algorithm: number; // COSE algorithm identifier; -8 = EdDSA, -7 = ES256
+  /** Authenticator model identifier (lowercase hex, 32 chars) as attested at enrollment; null when unknown. */
+  aaguid: string | null;
+  /** Last signature counter seen; must increase on every assertion from an authenticator that counts. */
   signCount: number;
   backupEligible: boolean;
   backupState: boolean;
@@ -89,6 +93,7 @@ export type OutboxEventKind =
   | 'receipt.issued'
   | 'credential.enrolled'
   | 'credential.revoked'
+  | 'credential.counter_anomaly'
   | 'recovery.opened'
   | 'recovery.alert'
   | 'recovery.cancelled'

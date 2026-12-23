@@ -1,7 +1,8 @@
 // Shared fixture for ceremony, recovery and status tests: fixed clock at the
-// profile's positive-test instant, in-memory store, test authenticator.
+// profile's positive-test instant, in-memory store, test authenticator, and
+// the production verifier so every acceptance scenario exercises it.
 
-import { Ed25519WebAuthnVerifier } from '../src/authenticators/ed25519-verifier.js';
+import { StandardWebAuthnVerifier } from '../src/authenticators/webauthn/verifier.js';
 import { COSE_ALG_EDDSA } from '../src/authenticators/types.js';
 import type { TestAuthenticator } from '../src/authenticators/test-authenticator.js';
 import { FixedClock } from '../src/core/clock.js';
@@ -38,7 +39,7 @@ export function makeLab(options: { ceremonyTtlSeconds?: number; receiptTtlSecond
   const service = new CeremonyService({
     store,
     clock,
-    verifier: new Ed25519WebAuthnVerifier(),
+    verifier: new StandardWebAuthnVerifier(),
     signer,
     requests,
     rp: { rpId: RP_ID, allowedOrigins: [ORIGIN] },

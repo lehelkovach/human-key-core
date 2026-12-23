@@ -16,7 +16,7 @@
 import { base64urlDecode, base64urlEncode } from '../util/base64url.js';
 import { randomBytesOf } from '../util/bytes.js';
 import { newId, type RandomSource } from '../util/ids.js';
-import { COSE_ALG_EDDSA, type AssertionResponse, type RegistrationResponse, type WebAuthnVerifier } from '../authenticators/types.js';
+import { SUPPORTED_COSE_ALGORITHMS, VerificationError, type AssertionResponse, type RegistrationResponse, type WebAuthnVerifier } from '../authenticators/types.js';
 import { actionDigest } from '../canonical/digest.js';
 import type { Clock } from './clock.js';
 import { HumanKeyError } from './errors.js';
@@ -248,7 +248,7 @@ export class CeremonyService {
           rp: { id: this.rp.rpId },
           user: { id: userHandle },
           challenge: ceremony.challenge,
-          pubKeyCredParams: [{ type: 'public-key', alg: COSE_ALG_EDDSA }],
+          pubKeyCredParams: SUPPORTED_COSE_ALGORITHMS.map((alg) => ({ type: 'public-key' as const, alg })),
           authenticatorSelection: { userVerification: 'required', residentKey: 'required' },
           attestation: 'none',
           timeout: this.ceremonyTtl * 1000,
@@ -293,6 +293,7 @@ export class CeremonyService {
           accountId: account.accountId,
           publicKey: base64urlEncode(verified.publicKey),
           algorithm: verified.algorithm,
+          aaguid: verified.aaguid,
           signCount: verified.signCount,
           backupEligible: verified.backupEligible,
           backupState: verified.backupState,
@@ -385,19 +386,29 @@ export class CeremonyService {
         if (account.credentialEpoch !== ceremony.epoch) throw new CeremonyError('STALE_EPOCH', 'the challenge was bound to a superseded credential epoch');
         return this.requireActiveCredential(tx, input.response.credentialId, account.accountId);
       });
-      const verified = await this.verifier.verifyAuthentication({
-        response: input.response,
-        expectedChallenge: base64urlDecode(ceremony.challenge),
-        expectedOrigins: this.rp.allowedOrigins,
-        expectedRpId: this.rp.rpId,
-        requireUserVerification: true,
-        credential: {
-          credentialId: credential.credentialId,
-          publicKey: base64urlDecode(credential.publicKey),
-          algorithm: credential.algorithm,
-          signCount: credential.signCount,
-        },
-      });
+      let verified;
+      try {
+        verified = await this.verifier.verifyAuthentication({
+          response: input.response,
+          expectedChallenge: base64urlDecode(ceremony.challenge),
+          expectedOrigins: this.rp.allowedOrigins,
+          expectedRpId: this.rp.rpId,
+          requireUserVerification: true,
+          credential: {
+            credentialId: credential.credentialId,
+            publicKey: base64urlDecode(credential.publicKey),
+            algorithm: credential.algorithm,
+            signCount: credential.signCount,
+          },
+        });
+      } catch (error) {
+        if (error instanceof VerificationError && error.code === 'COUNTER_ANOMALY') {
+          // Clone or replay signal (WebAuthn §7.2 step 21). The stored counter is
+          // left as it was; the event lets the risk policy decide what follows.
+          await this.recordCounterAnomaly(credential, ceremony.ceremonyId);
+        }
+        throw error;
+      }
       if (!verified.userVerified) throw new CeremonyError('NOT_AUTHORIZED', 'user verification is required');
       const verifiedAt = this.clock.now();
       return await this.store.transaction((tx) => {
@@ -482,6 +493,22 @@ export class CeremonyService {
     if (!current) throw new CeremonyError('CEREMONY_NOT_FOUND', 'unknown ceremony');
     assertPending(current, now);
     return current;
+  }
+
+  private async recordCounterAnomaly(credential: CredentialRecord, ceremonyId: string): Promise<void> {
+    const now = this.clock.now();
+    await this.store.transaction((tx) => {
+      tx.insertOutboxEvent({
+        eventId: newId('evt', this.random),
+        accountId: credential.accountId,
+        epoch: credential.epoch,
+        eventKind: 'credential.counter_anomaly',
+        payload: { credentialId: credential.credentialId, ceremonyId, storedSignCount: credential.signCount },
+        deliveryState: 'pending',
+        createdAt: now,
+        deliveredAt: null,
+      });
+    });
   }
 
   /** One challenge, one attempt: a ceremony that reached finish is consumed whatever the outcome. */
