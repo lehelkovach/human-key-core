@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HumanKey passkey demo</title>
+  <link rel="stylesheet" href="/demo.css">
+</head>
+<body>
+  <main>
+    <h1>HumanKey passkey demo</h1>
+    <p class="note">Development page. It enrols a passkey for this origin, asks the service for the sample
+      <code>ballot.cast</code> action bound to your subject, approves it with the passkey and shows the
+      <code>ControllerReceipt</code> JWS. Nothing here is durable: the service keeps everything in memory.</p>
+
+    <section>
+      <h2>1. Session</h2>
+      <p>State: <strong id="session-state" data-state="unknown">checking…</strong>
+        <span id="session-account" class="mono"></span></p>
+      <div class="row">
+        <button id="enroll" type="button">Enrol a new passkey</button>
+        <button id="signin" type="button">Sign in with an existing passkey</button>
+        <button id="add-device" type="button" disabled>Add another passkey</button>
+        <button id="logout" type="button" disabled>Log out</button>
+      </div>
+      <pre id="session-result" class="result" aria-live="polite"></pre>
+    </section>
+
+    <section>
+      <h2>2. Approve the sample ballot</h2>
+      <p>The service registers a <code>ballot.cast</code> for your subject in polity <code>coop-a</code>
+        (choice <code>yes</code> on motion <code>meeting-day@2</code>), then renders the fields it will bind
+        the challenge to. Read them before you touch the authenticator.</p>
+      <button id="approve" type="button" disabled>Approve with passkey</button>
+      <dl id="display" class="display" hidden>
+        <dt>Polity</dt><dd id="display-polity"></dd>
+        <dt>Motion</dt><dd id="display-motion"></dd>
+        <dt>Choice</dt><dd id="display-choice"></dd>
+        <dt>Request</dt><dd id="display-request" class="mono"></dd>
+        <dt>Expires</dt><dd id="display-expires"></dd>
+      </dl>
+      <pre id="approve-result" class="result" aria-live="polite"></pre>
+    </section>
+
+    <section>
+      <h2>3. Receipt</h2>
+      <p>Compact JWS, <code>typ: civic-lab/ControllerReceipt+jws</code>. The relying service verifies it against
+        <a href="/.well-known/humankey/issuer.json">the issuer descriptor</a> and the private status endpoint.</p>
+      <pre id="receipt-jws" class="result mono wrap" data-ready="false"></pre>
+      <pre id="receipt-payload" class="result"></pre>
+      <div class="row">
+        <button id="verify" type="button" disabled>Verify receipt</button>
+        <button id="replay" type="button" disabled>Replay the finished ceremony</button>
+      </div>
+      <pre id="verify-result" class="result" aria-live="polite"></pre>
+      <pre id="replay-result" class="result" aria-live="polite"></pre>
+    </section>
+  </main>
+  <script src="/demo.js"></script>
+</body>
+</html>
