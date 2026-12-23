@@ -1,14 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
+import { canonicalize } from '../src/canonical/jcs.js';
 import {
   Ed25519ReceiptSigner,
   ReceiptError,
   checkReceiptStatus,
   decodeReceiptSegments,
+  issuerDescriptor,
   issuerKeyId,
+  jwkThumbprint,
   signControllerReceipt,
   trustStoreFor,
+  trustStoreFromDescriptors,
   verifyControllerReceipt,
   type ControllerReceipt,
 } from '../src/core/receipt.js';
@@ -47,11 +51,36 @@ function code(fn: () => unknown): string {
   }
 }
 
-test('kid is ed25519: plus base64url of the 32-byte raw public key', () => {
+test('kid is the RFC 7638 thumbprint of the OKP JWK', () => {
   assert.equal(signer.publicKey.length, 32);
-  assert.equal(signer.kid, 'ed25519:' + base64urlEncode(signer.publicKey));
+  const thumbprintInput = `{"crv":"Ed25519","kty":"OKP","x":"${base64urlEncode(signer.publicKey)}"}`;
+  assert.equal(signer.kid, base64urlEncode(createHash('sha256').update(utf8Encode(thumbprintInput)).digest()));
   assert.equal(issuerKeyId(signer.publicKey), signer.kid);
+  assert.equal(jwkThumbprint(signer.publicKey), signer.kid);
+  assert.match(signer.kid, /^[A-Za-z0-9_-]{43}$/);
   assert.throws(() => issuerKeyId(new Uint8Array(31)));
+  const descriptor = issuerDescriptor(signer);
+  assert.deepEqual(descriptor, { issuer: 'humankey-lab', typ: 'civic-lab/ControllerReceipt+jws', kid: signer.kid, publicKeyJwk: { kty: 'OKP', crv: 'Ed25519', x: base64urlEncode(signer.publicKey) } });
+  const fromDescriptor = trustStoreFromDescriptors(descriptor);
+  assert.deepEqual(verifyControllerReceipt(signControllerReceipt(receipt(), signer), { trust: fromDescriptor, now: NOW }), receipt());
+  assert.throws(() => trustStoreFromDescriptors({ ...descriptor, kid: 'wrong' }), (e: unknown) => (e as { code: string }).code === 'INVALID_SCHEMA');
+});
+
+test('non-canonical header or payload bytes are rejected even with a valid signature', () => {
+  const sign = (headerJson: string, payloadJson: string) => {
+    const h = base64urlEncode(utf8Encode(headerJson));
+    const p = base64urlEncode(utf8Encode(payloadJson));
+    return `${h}.${p}.${base64urlEncode(signer.sign(utf8Encode(h + '.' + p)))}`;
+  };
+  const canonicalHeader = `{"alg":"EdDSA","kid":"${signer.kid}","typ":"civic-lab/ControllerReceipt+jws"}`;
+  const canonicalPayload = canonicalize(receipt());
+  assert.equal(code(() => verifyControllerReceipt(sign(canonicalHeader, canonicalPayload), { trust, now: NOW })), 'OK');
+  assert.equal(code(() => verifyControllerReceipt(sign(`{"typ":"civic-lab/ControllerReceipt+jws","alg":"EdDSA","kid":"${signer.kid}"}`, canonicalPayload), { trust, now: NOW })), 'INVALID_JWS');
+  assert.equal(code(() => verifyControllerReceipt(sign(canonicalHeader, JSON.stringify(receipt())), { trust, now: NOW })), 'INVALID_JWS');
+  assert.equal(code(() => verifyControllerReceipt(sign(canonicalHeader, canonicalPayload.replace('"aud":', ' "aud":')), { trust, now: NOW })), 'INVALID_JWS');
+  assert.equal(code(() => verifyControllerReceipt(sign(canonicalHeader, canonicalize({ ...receipt(), subject: 'has space' })), { trust, now: NOW })), 'INVALID_SCHEMA');
+  assert.equal(code(() => verifyControllerReceipt(sign(canonicalHeader, canonicalize({ ...receipt(), subject: 'x'.repeat(129) })), { trust, now: NOW })), 'INVALID_SCHEMA');
+  assert.equal(code(() => verifyControllerReceipt(sign(`{"alg":"EdDSA","jku":"https://x","kid":"${signer.kid}","typ":"civic-lab/ControllerReceipt+jws"}`, canonicalPayload), { trust, now: NOW })), 'INVALID_JWS');
 });
 
 test('compact JWS has the exact protected header and a JCS payload', () => {

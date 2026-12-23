@@ -7,7 +7,7 @@
 // algorithms). A production deployment replaces it with an adapter over a
 // maintained WebAuthn library implementing the same WebAuthnVerifier interface.
 
-import { createPublicKey, verify } from 'node:crypto';
+import { createPrivateKey, createPublicKey, verify, type KeyObject } from 'node:crypto';
 import { base64urlDecode, base64urlEncode } from '../util/base64url.js';
 import { bytesEqual, concatBytes, sha256, utf8Encode } from '../util/bytes.js';
 import {
@@ -24,7 +24,16 @@ import { FLAG_BE, FLAG_BS, FLAG_UP, FLAG_UV, challengeFromBase64url, parseAuthen
 // SubjectPublicKeyInfo prefix for an Ed25519 key (RFC 8410).
 const SPKI_ED25519_PREFIX = new Uint8Array([0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00]);
 
-export function ed25519PublicKeyObject(rawPublicKey: Uint8Array) {
+// PKCS#8 PrivateKeyInfo prefix for an Ed25519 seed (RFC 8410).
+const PKCS8_ED25519_PREFIX = new Uint8Array([0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20]);
+
+/** Builds an Ed25519 private KeyObject from a 32-byte seed. For fixtures and the test authenticator. */
+export function ed25519PrivateKeyFromSeed(seed: Uint8Array): KeyObject {
+  if (seed.length !== 32) throw new Error('Ed25519 seed must be 32 bytes');
+  return createPrivateKey({ key: concatBytes(PKCS8_ED25519_PREFIX, seed), format: 'der', type: 'pkcs8' });
+}
+
+export function ed25519PublicKeyObject(rawPublicKey: Uint8Array): KeyObject {
   if (rawPublicKey.length !== 32) throw new VerificationError('UNSUPPORTED_ALGORITHM', 'Ed25519 public key must be 32 bytes');
   return createPublicKey({ key: concatBytes(SPKI_ED25519_PREFIX, rawPublicKey), format: 'der', type: 'spki' });
 }

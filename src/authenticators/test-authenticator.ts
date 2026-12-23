@@ -7,9 +7,10 @@
 // module is exported from its own entry point and never constructed by default
 // anywhere in src/core.
 
-import { createHmac, createPrivateKey, sign } from 'node:crypto';
+import { createHmac, sign, type KeyObject } from 'node:crypto';
+import { ed25519PrivateKeyFromSeed } from './ed25519-verifier.js';
 import { base64urlDecode, base64urlEncode } from '../util/base64url.js';
-import { concatBytes, copyBytes, utf8Encode } from '../util/bytes.js';
+import { copyBytes, utf8Encode } from '../util/bytes.js';
 import {
   AuthenticatorError,
   COSE_ALG_EDDSA,
@@ -20,11 +21,6 @@ import {
   type RegistrationResponse,
 } from './types.js';
 import { FLAG_AT, FLAG_BE, FLAG_BS, FLAG_UP, FLAG_UV, encodeAuthenticatorData, encodeClientData, rpIdMatchesOrigin, signedData } from './webauthn-bytes.js';
-
-// PKCS#8 PrivateKeyInfo prefix for an Ed25519 seed (RFC 8410).
-const PKCS8_ED25519_PREFIX = new Uint8Array([
-  0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
-]);
 
 export interface TestAuthenticatorOptions {
   /** Seed for deterministic keys and credential ids. Same seed, same credentials. */
@@ -42,7 +38,7 @@ export interface TestAuthenticatorOptions {
 interface StoredCredential {
   credentialId: Uint8Array;
   rpId: string;
-  privateKey: ReturnType<typeof createPrivateKey>;
+  privateKey: KeyObject;
   publicKey: Uint8Array;
   userHandle: Uint8Array;
   signCount: number;
@@ -81,7 +77,7 @@ export class TestAuthenticator implements Authenticator {
     const index = this.counter++;
     const keySeed = this.derive('ed25519-seed', index);
     const credentialId = this.derive('credential-id', index);
-    const privateKey = createPrivateKey({ key: concatBytes(PKCS8_ED25519_PREFIX, keySeed), format: 'der', type: 'pkcs8' });
+    const privateKey = ed25519PrivateKeyFromSeed(keySeed);
     const jwk = privateKey.export({ format: 'jwk' });
     const publicKey = base64urlDecode(jwk.x!);
     const stored: StoredCredential = { credentialId, rpId: request.rpId, privateKey, publicKey, userHandle: request.userHandle, signCount: 0 };

@@ -33,7 +33,7 @@ test('enrollment then verified approval issues a receipt that verifies', async (
 
   const { header } = decodeReceiptSegments(jws);
   assert.deepEqual(header, { alg: 'EdDSA', kid: lab.signer.kid, typ: 'civic-lab/ControllerReceipt+jws' });
-  assert.match(lab.signer.kid, /^ed25519:[A-Za-z0-9_-]{43}$/);
+  assert.match(lab.signer.kid, /^[A-Za-z0-9_-]{43}$/);
 
   const events = await lab.store.transaction((tx) => tx.listOutbox({ eventKind: 'receipt.issued' }));
   assert.equal(events.length, 1);
