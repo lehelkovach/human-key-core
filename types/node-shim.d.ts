@@ -97,3 +97,5 @@ declare module 'node:assert/strict' {
   const assert: Assert;
   export default assert;
 }
+
+declare function setTimeout(callback: (...args: never[]) => void, delayMs?: number): unknown;
